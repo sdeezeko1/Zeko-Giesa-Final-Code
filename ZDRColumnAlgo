@@ -1,0 +1,293 @@
+import pyart
+import matplotlib.pyplot as plt
+import os
+import numpy as np
+import datetime
+import matplotlib.dates as mdates
+
+import matplotlib.ticker as mticker
+
+
+import time
+#Outline
+#Read In Data
+#Grid data
+#loop through each horizontal grid point in the storm and count consecutive points with ZDR above 1dB
+radarOK = pyart.io.read('.\data\KTLX20250603_215654_V06')
+radarAL= pyart.io.read('.\data\KHTX20250520_235759_V06')
+radarCO=pyart.io.read('.\data\KFTG20240521_002215_V06')
+radarPA=pyart.io.read('.\data\KCCX20250516_203453_V06')
+
+#Define x and y limits here. Grid limits are in meters and in z,y,x order
+caseLims={'Oklahoma':[(0,20000),(-30000,30000),(-60000,10000)],
+          'Alabama':[(0,20000),(-40000,20000),(-60000,10000)],
+          'Colorado':[(0,20000),(20000,60000),(50000,90000)],
+          'Pennsylvania':[(0,20000),(-60000,-20000),(40000,90000)]
+          }
+
+#Define your radius of influence in meters
+roiChoices=[1000.0, 2000.0]
+
+#Define the number of grid points (Nz, Ny, Nx), meaning there are 21 grid points in the z-direction, 
+#31 grid points in the y direction, and 61 grid points in the x direction. These are selected to provide a 
+#grid spacing of 1 km
+grid_tuple=(21,31,61)
+
+#Barnes Analysis (1000-m ROI example provided)
+grid_barnesOK = pyart.map.grid_from_radars(
+    radarOK,
+    grid_shape=grid_tuple,
+    gridding_algo = 'map_gates_to_grid',
+    weighting_function = 'barnes',
+    #gatefilters = gfilter,
+    roi_func = roiChoices[0],
+    constant_roi = roiChoices[0],
+    grid_limits=(
+        caseLims['Oklahoma']),
+)
+
+grid_barnesAL = pyart.map.grid_from_radars(
+    radarAL,
+    grid_shape=grid_tuple,
+    gridding_algo = 'map_gates_to_grid',
+    weighting_function = 'barnes',
+    #gatefilters = gfilter,
+    roi_func = roiChoices[0],
+    constant_roi = roiChoices[0],
+    grid_limits=(
+        caseLims['Alabama']),
+)
+
+grid_barnesCO = pyart.map.grid_from_radars(
+    radarCO,
+    grid_shape=grid_tuple,
+    gridding_algo = 'map_gates_to_grid',
+    weighting_function = 'barnes',
+    #gatefilters = gfilter,
+    roi_func = roiChoices[1],
+    constant_roi = roiChoices[1],
+    grid_limits=(
+       caseLims['Colorado']),
+)
+
+grid_barnesPA = pyart.map.grid_from_radars(
+    radarPA,
+    grid_shape=grid_tuple,
+    gridding_algo = 'map_gates_to_grid',
+    weighting_function = 'barnes',
+    #gatefilters = gfilter,
+    roi_func = roiChoices[1],
+    constant_roi = roiChoices[1],
+    grid_limits=(
+        caseLims['Pennsylvania']),
+)
+
+print(grid_barnesCO.z['data'])
+#Extract reflectivity data from gridded fields of the different interpolation schemes
+#[X_OK,Y_OK]=np.meshgrid(grid_barnesOK.point_longitude["data"][0,:,:],grid_barnesOK.point_latitude["data"][0,:,:])
+LonOK, LatOK = np.meshgrid(grid_barnesOK.point_longitude["data"][0, 0, :],
+                             grid_barnesOK.point_latitude["data"][0, :, 0])
+ZDR_OK=grid_barnesOK.fields['differential_reflectivity']['data']
+meltingLayers={'Oklahoma':4267,
+          'Alabama':3962,
+          'Colorado':3962-(1710-1297), #KFTG is 1710.2 m and Fort Morgan is 1297 m
+          'Pennsylvania':4267
+          } #in m and fix these for each case
+ZDRthreshold=2 #in dB
+columnCounterOK=np.zeros((ZDR_OK[0,:,:]).shape)
+consecutiveCheck=True
+
+#print(grid_barnes.z['data'])
+for y in range(ZDR_OK.shape[1]):    # row
+    for x in range(ZDR_OK.shape[2]):  # column
+        consecutiveCheck=True
+        for z in range(int(meltingLayers['Oklahoma']/1000),ZDR_OK.shape[0]):        # height index
+            if (ZDR_OK[z, y, x] >= ZDRthreshold) and consecutiveCheck:
+                columnCounterOK[y, x] += 1
+            else:
+                consecutiveCheck=False
+
+#[X_AL,Y_AL]=np.meshgrid(grid_barnesAL.x["data"],grid_barnesAL.y["data"])
+LonAL, LatAL = np.meshgrid(grid_barnesAL.point_longitude["data"][0, 0, :],
+                             grid_barnesAL.point_latitude["data"][0, :, 0])
+ZDR_AL=grid_barnesAL.fields['differential_reflectivity']['data']
+columnCounterAL=np.zeros((ZDR_AL[0,:,:]).shape)
+consecutiveCheck=True
+
+for y in range(ZDR_AL.shape[1]):    # row
+    for x in range(ZDR_AL.shape[2]):  # column
+        consecutiveCheck=True
+        for z in range(int(meltingLayers['Alabama']/1000),ZDR_AL.shape[0]):        # height index
+            if (ZDR_AL[z, y, x] >= ZDRthreshold) and consecutiveCheck:
+                columnCounterAL[y, x] += 1
+            else:
+                consecutiveCheck=False 
+
+#[X_CO,Y_CO]=np.meshgrid(grid_barnesCO.x["data"],grid_barnesCO.y["data"])     
+LonCO, LatCO = np.meshgrid(grid_barnesCO.point_longitude["data"][0, 0, :],
+                             grid_barnesCO.point_latitude["data"][0, :, 0])           
+ZDR_CO=grid_barnesCO.fields['differential_reflectivity']['data']
+columnCounterCO=np.zeros((ZDR_CO[0,:,:]).shape)
+consecutiveCheck=True
+
+for y in range(ZDR_CO.shape[1]):    # row
+    for x in range(ZDR_CO.shape[2]):  # column
+        consecutiveCheck=True
+        for z in range(int(meltingLayers['Colorado']/1000),ZDR_CO.shape[0]):        # height index
+            if (ZDR_CO[z, y, x] >= ZDRthreshold) and consecutiveCheck:
+                columnCounterCO[y, x] += 1
+            else:
+                consecutiveCheck=False 
+                
+#[X_PA,Y_PA]=np.meshgrid(grid_barnesPA.x["data"],grid_barnesPA.y["data"])
+LonPA, LatPA = np.meshgrid(grid_barnesPA.point_longitude["data"][0, 0, :],
+                             grid_barnesPA.point_latitude["data"][0, :, 0])
+ZDR_PA=grid_barnesPA.fields['differential_reflectivity']['data']
+columnCounterPA=np.zeros((ZDR_PA[0,:,:]).shape)
+consecutiveCheck=True
+
+for y in range(ZDR_PA.shape[1]):    # row
+    for x in range(ZDR_PA.shape[2]):  # column
+        consecutiveCheck=True
+        for z in range(int(meltingLayers['Pennsylvania']/1000),ZDR_PA.shape[0]):        # height index
+            if (ZDR_PA[z, y, x] >= ZDRthreshold) and consecutiveCheck:
+                columnCounterPA[y, x] += 1
+            else:
+                consecutiveCheck=False 
+                
+            
+# x_km = grid_barnes.x['data'] / 1000
+# y_km = grid_barnes.y['data'] / 1000
+
+# for y in range(columnCounter.shape[0]):
+#     for x in range(columnCounter.shape[1]):
+#         if columnCounter[y,x]>0:
+#             print(y,x)
+                
+# plt.imshow(
+#     columnCounter,
+#     cmap='viridis',
+#     origin='lower',
+#     extent=[x_km[0], x_km[-1], y_km[0], y_km[-1]]
+# )
+# plt.colorbar(label='ZDR Column Depth (# grid levels ≥ 1 dB)')
+# plt.xlabel('X (km)')
+# plt.ylabel('Y (km)')
+# plt.title('ZDR Column Depth')
+# plt.show()
+
+# fig,ax=plt.subplots(2,2,figsize=(10,10))
+# pcm=ax[0,0].pcolormesh(LonOK,LatOK,columnCounterOK,cmap='HomeyerRainbow',vmin=0,vmax=6)
+# ax[0,0].set_xlabel('Longitude in Degrees North')
+# ax[0,0].set_ylabel('Latitude in Degrees West')
+# ax[0,0].set_title('Oklahoma ZDR Column Depth')
+# plt.colorbar(pcm,ax=ax[0,0])
+# pcm=ax[1,0].pcolormesh(LonAL,LatAL,columnCounterAL,cmap='HomeyerRainbow',vmin=0,vmax=6)
+# ax[1,0].set_xlabel('Longitude in Degrees North')
+# ax[1,0].set_ylabel('Latitude in Degrees West')
+# ax[1,0].set_title('Alabama ZDR Column Depth')
+# plt.colorbar(pcm,ax=ax[1,0])
+# pcm=ax[1,1].pcolormesh(LonCO,LatCO,columnCounterCO,cmap='HomeyerRainbow',vmin=0,vmax=6)
+# ax[1,1].set_xlabel('Longitude in Degrees North')
+# ax[1,1].set_ylabel('Latitude in Degrees West')
+# ax[1,1].set_title('Colorado ZDR Column Depth')
+# plt.colorbar(pcm,ax=ax[1,1])
+# pcm=ax[0,1].pcolormesh(LonPA,LatPA,columnCounterPA,cmap='HomeyerRainbow',vmin=0,vmax=6)
+# ax[0,1].set_xlabel('Longitude in Degrees North')
+# ax[0,1].set_ylabel('Latitude in Degrees West')
+# ax[0,1].set_title('Pennsylvania ZDR Column Depth')
+# plt.colorbar(pcm,ax=ax[0,1])
+# fig.tight_layout()
+# plt.show()
+
+def fmt_lon(x, pos):
+    return f'{abs(x):.1f}°W' if x < 0 else f'{x:.1f}°E'
+
+def fmt_lat(x, pos):
+    return f'{abs(x):.1f}°N' if x > 0 else f'{abs(x):.1f}°S'
+
+fig, ax = plt.subplots(2, 2, figsize=(16, 12))
+
+cases = [
+    (ax[0,0], LonOK, LatOK, columnCounterOK, 'Oklahoma ZDR Column Depth'),
+    (ax[1,0], LonAL, LatAL, columnCounterAL, 'Alabama ZDR Column Depth'),
+    (ax[1,1], LonCO, LatCO, columnCounterCO, 'Colorado ZDR Column Depth'),
+    (ax[0,1], LonPA, LatPA, columnCounterPA, 'Pennsylvania ZDR Column Depth'),
+]
+
+for a, lon, lat, data, title in cases:
+    pcm = a.pcolormesh(lon, lat, data, cmap='HomeyerRainbow', vmin=0, vmax=6)
+    a.xaxis.set_major_formatter(mticker.FuncFormatter(fmt_lon))
+    a.yaxis.set_major_formatter(mticker.FuncFormatter(fmt_lat))
+    a.set_xlabel('Longitude')
+    a.set_ylabel('Latitude')
+    a.set_title(title)
+    plt.colorbar(pcm, ax=a)
+
+fig.tight_layout()
+plt.show()
+
+fig, ax = plt.subplots(2, 2, figsize=(16, 9))
+plt.subplots_adjust(wspace=0.2, hspace=0.4, right=0.82, top=0.90, bottom=0.1)
+
+
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+from matplotlib.ticker import FuncFormatter
+
+# 1. Standardized Formatters (Fixed to 2 decimal places consistently)
+def lat_formatter(x, pos):
+    return f"{abs(x):.2f}°N" if x >= 0 else f"{abs(x):.2f}°S"
+
+def lon_formatter(x, pos):
+    val = x if x <= 180 else x - 360
+    return f"{abs(val):.2f}°W" if val < 0 else f"{abs(val):.2f}°E"
+
+# 2. Setup Loop for formatting (Cleaner than repeating 4 times)
+for a in ax.flat:
+    # a.xaxis.set_major_formatter(FuncFormatter(lon_formatter))
+    # a.yaxis.set_major_formatter(FuncFormatter(lat_formatter))
+    a.xaxis.set_major_locator(mticker.MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))    # a.yaxis.set_major_locator(mticker.MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
+    a.yaxis.set_major_locator(mticker.MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+    a.xaxis.set_major_formatter(FuncFormatter(lon_formatter))
+    a.yaxis.set_major_formatter(FuncFormatter(lat_formatter))
+    a.tick_params(labelsize=10) # Slightly smaller ticks look cleaner with 2 decimals
+
+# 3. Plotting with "Stacked" Professional Titles
+# Using consistent pad=35 to allow room for the two-line title
+locs = ["Norman, OK", "Huntsville, AL", "Fort Morgan, CO", "Harrisburg, PA"]
+data_grids = [(LonOK, LatOK, columnCounterOK), (LonAL, LatAL, columnCounterAL), 
+              (LonCO, LatCO, columnCounterCO), (LonPA, LatPA, columnCounterPA)]
+
+# Map indices to your 2x2 grid layout
+grid_indices = [(0,0), (0,1), (1,0), (1,1)]
+
+# 1. Plotting Loop
+for i, (r, c) in enumerate(grid_indices):
+    lon, lat, data = data_grids[i]
+    pcm = ax[r,c].pcolormesh(lon, lat, data, cmap='RefDiff', vmin=0, vmax=6)
+    
+    # --- THE CLEAN FIX ---
+    # Set the main bold title
+    ax[r,c].set_title("$Z_{DR}$ Column Depth", fontsize=18, pad=30)
+    
+    # Place the location smaller and slightly lower than the main title
+    # y=1.02 puts it just above the plot frame
+    ax[r,c].text(0.5, 1.02, locs[i], transform=ax[r,c].transAxes, 
+                 fontsize=14, fontweight='normal', ha='center', va='bottom')
+
+# 2. Layout Adjustment
+# We removed the \fontsize command, so tight_layout will work now!
+fig.tight_layout() 
+
+plt.subplots_adjust(wspace=0.2, hspace=0.4, left=0.08, right=0.80, top=0.85, bottom=0.1)
+
+
+# 3. Shared Colorbar
+cbar_ax = fig.add_axes([0.85, 0.15, 0.02, 0.65]) 
+cbar = fig.colorbar(pcm, cax=cbar_ax)
+cbar.ax.tick_params(labelsize=12)
+cbar.set_label('$Z_{DR}$ Column Depth in km', fontsize=14, labelpad=15)
+
+plt.savefig('ZDR_Column_Depth_new.png', dpi=300, bbox_inches='tight')
+plt.show()
